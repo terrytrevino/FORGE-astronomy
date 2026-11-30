@@ -21,31 +21,62 @@ class HistoricalSkyView(type(SkyView)):
         return super()._request(method, url, **kwargs)
 
 
+def _stsci_dss_red_available(coord, radius_arcmin):
+    ra = coord.ra.to_string(unit=u.hourangle, sep=" ", precision=1, pad=True)
+    dec = coord.dec.to_string(unit=u.deg, sep=" ", precision=0, pad=True, alwayssign=True)
+    size = f"{float(radius_arcmin):g}"
+    params = {"v": "poss2ukstu_red", "r": ra, "d": dec, "e": "J2000",
+              "h": size, "w": size, "f": "fits", "c": "none"}
+    with requests.get("https://archive.stsci.edu/cgi-bin/dss_search",
+                      params=params, timeout=(5, 7), stream=True) as response:
+        response.raise_for_status()
+        return next(response.iter_content(chunk_size=80), b"").startswith(b"SIMPLE  =                    T")
+
+
+def _dss_fallback(result, coord, radius_arcmin):
+    try:
+        available = _stsci_dss_red_available(coord, radius_arcmin)
+    except requests.RequestException:
+        available = False
+    if not available:
+        return result
+    return {
+        **result,
+        "status": "PARTIAL",
+        "count": max(1, result["count"]),
+        "summary": "DSS2 Red verified directly at STScI. Coverage of other layers is unverified.",
+        "details": [{"survey": "DSS2 Red", "available": True, "source": "STScI"}],
+    }
+
+
 def discover_dss(ra_deg, dec_deg, radius_arcmin=6.0):
     """Look up DSS coverage without downloading FITS data."""
     surveys = ["DSS", "DSS2 Red", "DSS2 Blue", "DSS2 IR"]
     result = {"archive": "DSS / photographic plates", "count": 0, "details": []}
+    coord = SkyCoord(ra=float(ra_deg) * u.deg, dec=float(dec_deg) * u.deg)
     try:
         urls = HistoricalSkyView().get_image_list(
-            position=SkyCoord(ra=float(ra_deg) * u.deg, dec=float(dec_deg) * u.deg),
+            position=coord,
             survey=surveys,
             radius=(float(radius_arcmin) / 2) * u.arcmin,
             pixels="256,256",
         )
     except requests.exceptions.Timeout:
-        return {**result, "status": "TIMEOUT", "summary": "SkyView did not respond in time."}
+        return _dss_fallback({**result, "status": "TIMEOUT", "summary": "SkyView did not respond in time."}, coord, radius_arcmin)
     except Exception:
-        return {**result, "status": "ERROR", "summary": "SkyView coverage lookup failed."}
+        return _dss_fallback({**result, "status": "ERROR", "summary": "SkyView coverage lookup failed."}, coord, radius_arcmin)
 
     count = len(dict.fromkeys(urls))
     if count != len(surveys):
-        return {
+        partial_result = {
             **result,
             "status": "PARTIAL" if count else "UNVERIFIED",
             "count": count,
             "summary": f"SkyView returned {count} FITS links for {len(surveys)} requested surveys. Coverage by layer is unverified.",
             "details": [{"survey": survey, "available": None} for survey in surveys],
         }
+
+        return _dss_fallback(partial_result, coord, radius_arcmin) if not count else partial_result
 
     return {
         **result,
