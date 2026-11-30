@@ -40,8 +40,17 @@
     <label>Dec (degrees) <input name="dec" inputmode="decimal" required value="{{ form.get('dec', '') }}"></label>
     <label>Search radius (arcseconds) <input name="radius" type="number" min="1" max="600" step="any" required value="{{ form.get('radius', '30') }}"></label>
   </div>
-  <div><button name="action" value="search">Search archives</button></div>
+  <div><button name="action" value="search">Search archives</button>
+  <button name="action" value="historical">Search historical surveys</button>
+  <button name="action" value="radio">Search radio archives</button>
+  <button name="action" value="sdss">Retrieve SDSS spectrum</button></div>
 </form>
+{% if spectrum is defined %}
+<h2>SDSS spectrum</h2>
+<p>{{ sample_count }} wavelength and flux samples.</p>
+<dl>{% for key, value in spectrum.items() %}<dt>{{ key }}</dt><dd>{{ value }}</dd>{% endfor %}</dl>
+<a download="sdss-spectrum.csv" href="data:text/csv;charset=utf-8,{{ spectrum_csv | urlencode }}">Download spectrum CSV</a>
+{% endif %}
 {% if results %}
 <h2>Archive inventory</h2>
 <div class="results">
@@ -55,7 +64,7 @@
 </div>
 <p><a href="{{ share_url }}">Open shareable Field Brief</a></p>
 {% endif %}
-<p><a href="https://forge-astronomy-rpjevm5zy6an8falnxcyvx.streamlit.app/">Open the full FORGE console for spectroscopy, morphology, and radio or historical searches</a></p>
+<p><a href="https://forge-astronomy-rpjevm5zy6an8falnxcyvx.streamlit.app/">Open the full FORGE console for spectroscopy, morphology, and advanced radio or historical tools</a></p>
 {% endif %}
 </main>
 </body>

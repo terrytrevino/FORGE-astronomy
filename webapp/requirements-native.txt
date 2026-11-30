@@ -3,3 +3,5 @@ gunicorn>=27,<28
 pandas
 astropy
 astroquery
+matplotlib
+pyvo

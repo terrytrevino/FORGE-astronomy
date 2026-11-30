@@ -1,6 +1,7 @@
 """Server-rendered FORGE archive explorer."""
 from concurrent.futures import ThreadPoolExecutor, wait
 import math
+from functools import partial
 from threading import BoundedSemaphore
 
 import astropy.units as u
@@ -11,6 +12,8 @@ from flask import Flask, render_template, request, url_for
 from archive_discovery import discover_alma, discover_irsa, discover_mast, discover_sdss_spectra
 from field_brief import brief_markdown, build_share_payload, decode_brief_payload, encode_brief_payload
 from name_resolver import resolve_object_name
+from radio_historical import discover_casda, discover_dasch, discover_dss, discover_nrao
+from spectroscopy import fetch_sdss_spectrum, spectrum_dataframe
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 4096
@@ -26,22 +29,32 @@ def archive_status(archive, status, summary):
     return {"archive": archive, "status": status, "count": 0, "summary": summary}
 
 
-def search_archives(ra, dec, radius_arcsec):
+def search_archives(ra, dec, radius_arcsec, action):
     coord = SkyCoord(ra=ra * u.deg, dec=dec * u.deg, frame="icrs")
     radius = radius_arcsec * u.arcsec
     queries = [
-        ("MAST", discover_mast, radius),
-        ("SDSS spectroscopy", discover_sdss_spectra, min(radius, 180 * u.arcsec)),
-        ("IRSA", discover_irsa, radius),
-        ("ALMA", discover_alma, radius),
+        ("MAST", partial(discover_mast, coord, radius)),
+        ("SDSS spectroscopy", partial(discover_sdss_spectra, coord, min(radius, 180 * u.arcsec))),
+        ("IRSA", partial(discover_irsa, coord, radius)),
+        ("ALMA", partial(discover_alma, coord, radius)),
     ]
+    if action == "historical":
+        queries = [
+            ("DSS / photographic plates", partial(discover_dss, ra, dec)),
+            ("Harvard DASCH", partial(discover_dasch, ra, dec)),
+        ]
+    elif action == "radio":
+        queries = [
+            ("ASKAP / CASDA", partial(discover_casda, ra, dec)),
+            ("NRAO", partial(discover_nrao, ra, dec, fast_mode=True)),
+        ]
     pending = {}
     results = {}
-    for archive, query, search_radius in queries:
+    for archive, query in queries:
         if not archive_slots.acquire(blocking=False):
             results[archive] = archive_status(archive, "BUSY", "Archive workers are busy. Please retry.")
             continue
-        future = archive_executor.submit(query, coord, search_radius)
+        future = archive_executor.submit(query)
         future.add_done_callback(lambda _: archive_slots.release())
         pending[future] = archive
 
@@ -68,7 +81,7 @@ def search_archives(ra, dec, radius_arcsec):
         archive = pending[future]
         future.cancel()
         results[archive] = archive_status(archive, "TIMEOUT", "The archive did not respond within the search window.")
-    return [results[archive] for archive, _, _ in queries]
+    return [results[archive] for archive, _ in queries]
 
 
 def coordinates(ra, dec):
@@ -121,7 +134,18 @@ def console():
     except (TypeError, ValueError):
         return show(form, error="Enter decimal coordinates and a search radius of 1 to 600 arcseconds."), 400
 
-    results = search_archives(ra, dec, radius)
+    action = form.get("action", "search")
+    if action == "sdss":
+        try:
+            wavelength, flux, metadata = fetch_sdss_spectrum(ra, dec, radius)
+        except Exception:
+            app.logger.exception("SDSS spectrum retrieval failed")
+            return show(form, error="SDSS spectrum retrieval failed."), 502
+        if wavelength is None or not len(wavelength):
+            return show(form, error=metadata if isinstance(metadata, str) else "No usable spectrum samples."), 422
+        csv = spectrum_dataframe(wavelength, flux).to_csv(index=False)
+        return show(form, spectrum=metadata, sample_count=len(wavelength), spectrum_csv=csv)
+    results = search_archives(ra, dec, radius, action)
     name = name or f"RA {ra:.6f}°, Dec {dec:.6f}°"
     token = encode_brief_payload(build_share_payload(name, ra, dec, results))
     return show(form, results=results, share_url=url_for("console", brief=token))
