@@ -1,5 +1,5 @@
 """Server-rendered FORGE archive explorer."""
-from concurrent.futures import ThreadPoolExecutor, wait
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout, wait
 import math
 from datetime import date
 from functools import partial
@@ -24,6 +24,18 @@ ARCHIVE_DEADLINE_SECONDS = 15
 ARCHIVE_WORKERS = 8
 archive_executor = ThreadPoolExecutor(max_workers=ARCHIVE_WORKERS)
 archive_slots = BoundedSemaphore(ARCHIVE_WORKERS)
+
+
+def run_remote_query(query, *args):
+    if not archive_slots.acquire(blocking=False):
+        raise FutureTimeout
+    future = archive_executor.submit(query, *args)
+    future.add_done_callback(lambda _: archive_slots.release())
+    try:
+        return future.result(timeout=ARCHIVE_DEADLINE_SECONDS)
+    except FutureTimeout:
+        future.cancel()
+        raise
 
 
 def archive_status(archive, status, summary):
@@ -125,7 +137,10 @@ def console():
         return show(form, error="Enter an object name of 120 characters or fewer."), 400
 
     if form.get("action") == "resolve":
-        result = resolve_object_name(name)
+        try:
+            result = run_remote_query(resolve_object_name, name)
+        except FutureTimeout:
+            return show(form, error="Name resolution did not finish in time. Enter coordinates or retry."), 503
         if result["status"] != "OK":
             return show(form, error="Could not resolve this object name."), 422
         form.update(name=result["canonical_name"], ra=result["ra_deg"], dec=result["dec_deg"])
@@ -142,7 +157,9 @@ def console():
     action = form.get("action", "search")
     if action == "sdss":
         try:
-            wavelength, flux, metadata = fetch_sdss_spectrum(ra, dec, radius)
+            wavelength, flux, metadata = run_remote_query(fetch_sdss_spectrum, ra, dec, radius)
+        except FutureTimeout:
+            return show(form, error="SDSS spectrum retrieval did not finish in time. Please retry."), 503
         except Exception:
             app.logger.exception("SDSS spectrum retrieval failed")
             return show(form, error="SDSS spectrum retrieval failed."), 502
