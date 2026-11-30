@@ -210,12 +210,20 @@ def encode_brief_payload(payload):
     return base64.urlsafe_b64encode(compressed).decode("ascii").rstrip("=")
 
 
-def decode_brief_payload(token):
+def decode_brief_payload(token, *, max_decoded_bytes=None):
     try:
         token = str(token).strip()
         padding = "=" * (-len(token) % 4)
         compressed = base64.urlsafe_b64decode((token + padding).encode("ascii"))
-        raw = zlib.decompress(compressed)
+        if max_decoded_bytes is None:
+            raw = zlib.decompress(compressed)
+        else:
+            if len(token) > max_decoded_bytes:
+                raise ValueError("Field Brief link is too large")
+            decompressor = zlib.decompressobj()
+            raw = decompressor.decompress(compressed, max_decoded_bytes + 1)
+            if len(raw) > max_decoded_bytes or not decompressor.eof:
+                raise ValueError("Field Brief is too large or incomplete")
         payload = json.loads(raw.decode("utf-8"))
 
         if not isinstance(payload, dict):
