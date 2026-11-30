@@ -1,6 +1,7 @@
 """Server-rendered FORGE archive explorer."""
 from concurrent.futures import ThreadPoolExecutor, wait
 import math
+from datetime import date
 from functools import partial
 from threading import BoundedSemaphore
 
@@ -29,7 +30,7 @@ def archive_status(archive, status, summary):
     return {"archive": archive, "status": status, "count": 0, "summary": summary}
 
 
-def search_archives(ra, dec, radius_arcsec, action):
+def search_archives(ra, dec, radius_arcsec, action, *, midpoint_min=None, midpoint_max=None):
     coord = SkyCoord(ra=ra * u.deg, dec=dec * u.deg, frame="icrs")
     radius = radius_arcsec * u.arcsec
     queries = [
@@ -41,7 +42,10 @@ def search_archives(ra, dec, radius_arcsec, action):
     if action == "historical":
         queries = [
             ("DSS / photographic plates", partial(discover_dss, ra, dec)),
-            ("Harvard DASCH", partial(discover_dasch, ra, dec)),
+            ("Harvard DASCH", partial(
+                discover_dasch, ra, dec, max_rows=100 if midpoint_min or midpoint_max else 12,
+                midpoint_min=midpoint_min, midpoint_max=midpoint_max,
+            )),
         ]
     elif action == "radio":
         queries = [
@@ -146,7 +150,18 @@ def console():
             return show(form, error=metadata if isinstance(metadata, str) else "No usable spectrum samples."), 422
         csv = spectrum_dataframe(wavelength, flux).to_csv(index=False)
         return show(form, spectrum=metadata, sample_count=len(wavelength), spectrum_csv=csv)
-    results = search_archives(ra, dec, radius, action)
+    date_bounds = {}
+    if action == "historical":
+        try:
+            for key in ("midpoint_min", "midpoint_max"):
+                if form.get(key):
+                    day = date.fromisoformat(form[key])
+                    date_bounds[key] = f"{day.isoformat()}T00:00:00Z"
+            if date_bounds.get("midpoint_min", "") >= date_bounds.get("midpoint_max", "9999"):
+                raise ValueError
+        except ValueError:
+            return show(form, error="Enter valid DASCH dates with the end after the start."), 400
+    results = search_archives(ra, dec, radius, action, **date_bounds)
     name = name or f"RA {ra:.6f}°, Dec {dec:.6f}°"
     token = encode_brief_payload(build_share_payload(name, ra, dec, results))
     return show(form, results=results, share_url=url_for("console", brief=token))

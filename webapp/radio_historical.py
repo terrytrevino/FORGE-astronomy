@@ -102,13 +102,18 @@ def _parse_dasch_lines(payload):
     return pd.read_csv(io.StringIO("\n".join(payload)))
 
 
-def discover_dasch(ra_deg, dec_deg, max_rows=12):
+def discover_dasch(ra_deg, dec_deg, max_rows=12, *, midpoint_min=None, midpoint_max=None):
     """Query Harvard DASCH DR7 exposures intersecting the coordinate."""
     url = f"{DASCH_API}/dasch/dr7/queryexps"
     body = {
         "ra_deg": float(ra_deg) % 360.0,
         "dec_deg": float(dec_deg),
     }
+
+    if midpoint_min:
+        body["midpoint_min"] = midpoint_min
+    if midpoint_max:
+        body["midpoint_max"] = midpoint_max
 
     out = {
         "archive": "Harvard DASCH",

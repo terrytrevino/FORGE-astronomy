@@ -40,6 +40,13 @@
     <label>Dec (degrees) <input name="dec" inputmode="decimal" required value="{{ form.get('dec', '') }}"></label>
     <label>Search radius (arcseconds) <input name="radius" type="number" min="1" max="600" step="any" required value="{{ form.get('radius', '30') }}"></label>
   </div>
+  <details>
+    <summary>Optional DASCH exposure dates</summary>
+    <div class="fields">
+      <label>Start date (UTC) <input type="date" name="midpoint_min" value="{{ form.get('midpoint_min', '') }}"></label>
+      <label>End date (UTC midnight) <input type="date" name="midpoint_max" value="{{ form.get('midpoint_max', '') }}"></label>
+    </div>
+  </details>
   <div><button name="action" value="search">Search archives</button>
   <button name="action" value="historical">Search historical surveys</button>
   <button name="action" value="radio">Search radio archives</button>
@@ -59,6 +66,16 @@
 <h3>{{ result.archive }}</h3>
 <p>{{ result.status }}{% if result.status in ["OK", "PARTIAL"] %} · {{ result.count }} records{% endif %}</p>
 <p>{{ result.summary }}</p>
+{% if result.archive == "Harvard DASCH" and result.details %}
+<details>
+<summary>Show {{ result.details | length }} exposure rows</summary>
+<ul>
+{% for exposure in result.details %}
+<li>{{ exposure.series | upper }}{{ "%05d" | format(exposure.platenum | int) }}{% if exposure.expnum %} · Exposure {{ exposure.expnum }}{% endif %}</li>
+{% endfor %}
+</ul>
+</details>
+{% endif %}
 </article>
 {% endfor %}
 </div>
