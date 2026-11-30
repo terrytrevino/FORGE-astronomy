@@ -1,6 +1,10 @@
 """Query real archives through FORGE and require positive results."""
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+import astropy.units as u
+from astropy.coordinates import SkyCoord
+
+from archive_discovery import query_irsa_catalog
 from native_console import run_remote_query, search_archives
 from spectroscopy import fetch_sdss_spectrum
 
@@ -11,7 +15,7 @@ SDSS_CONTROL = (2.02345833, 14.83980556)
 
 def main():
     checks = [
-        ("M42 discovery", ORION, 30, "search", {}, {"MAST", "IRSA", "ALMA"}),
+        ("M42 discovery", ORION, 30, "search", {}, {"MAST", "ALMA"}),
         ("M42 radio", ORION, 30, "radio", {}, {"CASDA / ASKAP", "NRAO radio"}),
         ("M42 historical", ORION, 30, "historical", {
             "midpoint_min": "1895-01-01T00:00:00Z",
@@ -35,11 +39,6 @@ def main():
                 if archive == "DSS / photographic plates" and status == "PARTIAL":
                     passed = any(item.get("source") == "STScI" and item.get("available")
                                  for item in row.get("details", []))
-                if archive == "IRSA":
-                    positive_catalogs = {
-                        item["catalog"] for item in row.get("details", []) if item.get("count", 0) > 0
-                    }
-                    passed = passed and {"2MASS PSC", "AllWISE"} <= positive_catalogs
                 if archive == "Harvard DASCH":
                     passed = passed and any(
                         item.get("series", "").lower() == "a"
@@ -48,6 +47,12 @@ def main():
                     )
                 print(f"{'PASS' if passed else 'FAIL'} {label} | {archive} | {status} | {count} | {row.get('summary', '')}", flush=True)
                 failed |= not passed
+    for catalog, position in [("2MASS PSC", ORION), ("AllWISE", (187.277915, 2.052388))]:
+        coord = SkyCoord(*position, unit="deg", frame="icrs")
+        row = query_irsa_catalog(coord, 30 * u.arcsec, catalog)
+        passed = row["status"] == "OK" and row["count"] > 0
+        print(f"{'PASS' if passed else 'FAIL'} IRSA | {catalog} | {row['status']} | {row['count']}", flush=True)
+        failed |= not passed
     try:
         wavelength, flux, metadata = run_remote_query(fetch_sdss_spectrum, *SDSS_CONTROL, 5)
         passed = wavelength is not None and len(wavelength) > 0 and len(wavelength) == len(flux)

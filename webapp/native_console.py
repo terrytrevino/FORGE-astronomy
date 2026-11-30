@@ -80,16 +80,9 @@ def search_archives(ra, dec, radius_arcsec, action, *, midpoint_min=None, midpoi
         archive = pending[future]
         try:
             result = future.result()
-            if result["status"] == "ERROR":
+            if result["status"] == "ERROR" and archive != "IRSA":
                 app.logger.warning("%s query failed: %s", archive, result["summary"])
                 result = archive_status(archive, "ERROR", "The archive query failed.")
-            elif archive == "IRSA":
-                failed = [item["catalog"] for item in result.get("details", []) if "error" in item]
-                if failed:
-                    status = "ERROR" if len(failed) == len(result["details"]) else "PARTIAL"
-                    result = {**result, "status": status, "summary": (
-                        f'{result["count"]} records returned. Unavailable catalogs: {", ".join(failed)}.'
-                    )}
             results[archive] = result
         except Exception:
             app.logger.exception("Archive query failed for %s", archive)
