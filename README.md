@@ -12,6 +12,10 @@ FORGE began as an Orion molecular-cloud workflow in the NASA Fornax environment 
 
 > **One coordinate → many archives → reproducible evidence → scientific story.**
 
+## FORGE ecosystem
+
+See the [master FORGE ecosystem guide](docs/FORGE_ECOSYSTEM.md) for the two applications, research portfolio, deployment and release boundaries. The [Exoplanets research portal](https://headless-atnjlabtfpg-terrytrevino1964-1410.wix-site-host.com/) provides public benchmark evidence and replication resources. The exoplanet workbench itself is currently for authorized local/Fornax users.
+
 ## Current status
 
 **FORGE Web v0.12 — public alpha**
