@@ -57,7 +57,7 @@
 {% for result in results %}
 <article>
 <h3>{{ result.archive }}</h3>
-<p>{{ result.status }} · {{ result.count }} records</p>
+<p>{{ result.status }}{% if result.status in ["OK", "PARTIAL"] %} · {{ result.count }} records{% endif %}</p>
 <p>{{ result.summary }}</p>
 </article>
 {% endfor %}

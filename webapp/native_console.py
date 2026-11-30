@@ -58,7 +58,8 @@ def search_archives(ra, dec, radius_arcsec, action):
         future.add_done_callback(lambda _: archive_slots.release())
         pending[future] = archive
 
-    done, remaining = wait(pending, timeout=ARCHIVE_DEADLINE_SECONDS)
+    deadline = 30 if action == "historical" else ARCHIVE_DEADLINE_SECONDS
+    done, remaining = wait(pending, timeout=deadline)
     for future in done:
         archive = pending[future]
         try:
