@@ -1,0 +1,23 @@
+name: Live archive checks
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 15 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  live-archives:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: webapp/requirements-native.txt
+      - run: python -m pip install -r webapp/requirements-native.txt
+      - run: timeout 90s python -u webapp/check_live_archives.py

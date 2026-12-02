@@ -1,10 +1,13 @@
+from concurrent.futures import ThreadPoolExecutor
+import re
+
 import pandas as pd
+import requests
 import astropy.units as u
 from astropy.coordinates import SkyCoord
 
 from astroquery.mast import Observations
 from astroquery.sdss import SDSS
-from astroquery.ipac.irsa import Irsa
 from astroquery.alma import Alma
 
 
@@ -82,43 +85,48 @@ def discover_sdss_spectra(coord, radius):
     return out
 
 
-def discover_irsa(coord, radius):
-    out = {
-        "archive": "IRSA",
-        "status": "OK",
-        "count": 0,
-        "summary": "",
-        "details": [],
+IRSA_CATALOGS = {"2MASS PSC": "fp_psc", "AllWISE": "allwise_p3as_psd"}
+IRSA_GATOR_URL = "https://irsa.ipac.caltech.edu/cgi-bin/Gator/nph-query"
+
+
+def query_irsa_catalog(coord, radius, label):
+    """Return the number of matches reported by the named IRSA catalog."""
+    catalog = IRSA_CATALOGS[label]
+    params = {
+        "catalog": catalog,
+        "spatial": "Cone",
+        "objstr": f"{coord.icrs.ra.deg:.8f} {coord.icrs.dec.deg:.8f}",
+        "radius": f"{radius.to_value(u.arcsec):g}",
+        "radunits": "arcsec",
+        "outfmt": 1,
     }
-
-    catalogs = [
-        ("2MASS PSC", "fp_psc"),
-        ("AllWISE", "allwise_p3as_psd"),
-    ]
-
-    total = 0
-    details = []
     try:
-        for label, catalog in catalogs:
-            try:
-                table = Irsa.query_region(
-                    coord,
-                    catalog=catalog,
-                    spatial="Cone",
-                    radius=radius,
-                )
-                n = _safe_len(table)
-                total += n
-                details.append({"catalog": label, "count": int(n)})
-            except Exception as exc:
-                details.append({"catalog": label, "count": 0, "error": str(exc)})
+        response = requests.get(IRSA_GATOR_URL, params=params, timeout=(8, 12))
+        response.raise_for_status()
+        count = re.search(r"(?m)^\\RowsRetrieved[ \t]*=[ \t]*([0-9]+)[ \t]*\r?$", response.text)
+        database = re.search(r"(?m)^\\DATABASE[ \t]*=[ \t]*(.+)$", response.text)
+        if not count or not database or f"({catalog})" not in database.group(1):
+            raise ValueError("Unexpected Gator response")
+        return {"catalog": label, "status": "OK", "count": int(count.group(1))}
+    except requests.Timeout:
+        return {"catalog": label, "status": "TIMEOUT", "count": 0, "error": "IRSA timed out."}
+    except (requests.RequestException, ValueError):
+        return {"catalog": label, "status": "ERROR", "count": 0, "error": "IRSA catalog query failed."}
 
-        out["count"] = total
-        out["details"] = details
-        out["summary"] = ", ".join(f"{x['catalog']} ({x['count']})" for x in details)
-    except Exception as exc:
-        out.update(status="ERROR", summary=str(exc))
-    return out
+
+def discover_irsa(coord, radius):
+    with ThreadPoolExecutor(max_workers=len(IRSA_CATALOGS)) as pool:
+        details = list(pool.map(lambda label: query_irsa_catalog(coord, radius, label), IRSA_CATALOGS))
+    statuses = {row["status"] for row in details}
+    status = statuses.pop() if len(statuses) == 1 else "PARTIAL" if "OK" in statuses else "ERROR"
+    summary = ", ".join(
+        f'{row["catalog"]} ({row["count"] if row["status"] == "OK" else row["status"]})'
+        for row in details
+    )
+    return {
+        "archive": "IRSA", "status": status, "count": sum(row["count"] for row in details),
+        "summary": summary, "details": details,
+    }
 
 
 def discover_alma(coord, radius):
