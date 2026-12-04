@@ -741,6 +741,36 @@ if brief_token:
     st.markdown(f"**[Explore this target in FORGE →]({FORGE_PUBLIC_APP_URL})**")
     st.stop()
 
+# First-time user guide: available before the investigation controls.
+from pathlib import Path
+
+_guide_path = Path(__file__).resolve().parents[1] / "docs" / "USER_GUIDE.md"
+_guide_url = "https://github.com/terrytrevino/FORGE-astronomy/blob/main/docs/USER_GUIDE.md"
+st.markdown("### New to FORGE? Start here.")
+st.caption("No installation required. Learn how to investigate a real astronomical target.")
+with st.expander("User Guide | How to Use FORGE", expanded=False):
+    if _guide_path.is_file():
+        _guide_text = _guide_path.read_text(encoding="utf-8")
+        st.download_button("Download User Manual (Markdown)", _guide_text.encode("utf-8"),
+                           file_name="FORGE_Astronomy_User_Guide.md", mime="text/markdown",
+                           key="forge_download_user_manual")
+        st.markdown(_guide_text)
+    else:
+        st.markdown(f"[Open the complete User Guide]({_guide_url})")
+with st.expander("First investigation | Orion Nebula (M42)", expanded=False):
+    st.markdown("""
+1. Open **Target** in the sidebar and enter **M42** in Object name or catalog ID.
+2. Click **Resolve name**, check the identity, then **Use resolved object**.
+3. Choose **Morphology region** and keep the initial field of view and search radius.
+4. Click **Search All Archives** under Archive Discovery.
+5. Try **Show MAST previews**, then **Acquire + Analyze** under Multi-band Analysis.
+6. Review and download your **FORGE Field Brief**. Record one observation, one interpretation and one unresolved question.
+
+Archive products depend on coverage and service availability. Check that the evidence belongs to your selected target.
+""")
+st.sidebar.markdown(f"**[User Guide | How to Use FORGE]({_guide_url})**")
+st.divider()
+
 with st.sidebar:
     st.header("Storage")
     storage_backend = st.selectbox("Backend", ["Local", "S3-compatible"])
