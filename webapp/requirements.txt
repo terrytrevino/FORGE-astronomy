@@ -1,10 +1,14 @@
-streamlit
+streamlit>=1.69,<2
 numpy
 pandas
 requests
 Pillow
-astropy
+astropy>=6,<8
 astroquery
 boto3
 matplotlib
 pyvo
+
+scipy>=1.11,<2
+batman-package>=2.5,<3
+setuptools
