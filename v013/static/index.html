@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>FORGE Transit Workbench</title><link rel="stylesheet" href="static/style.css"><script defer src="static/app.js"></script></head>
+<body><header><div><strong>FORGE ASTRONOMY</strong><span>v0.13 · Private pilot</span></div></header><main>
+<h1>Transit photometry</h1><p>Run differential photometry on your own calibrated CCD observations. No target-specific presets are assumed.</p>
+<section><h2>1. Observation files</h2><p>20–300 calibrated, single-HDU FITS images; 16 MiB each, 256 MiB combined. All frames must contain UTC DATE-OBS (exposure start) and EXPTIME in seconds. No ZIP files.</p>
+<label for="files">FITS frames</label><input id="files" type="file" accept=".fits,.fit,.fts" multiple>
+<div class="actions"><button id="upload">Upload and validate</button><button class="secondary" id="discard" disabled>Delete session</button></div><progress id="upload-progress" max="1" value="0"></progress><p id="status" role="status" aria-live="polite">Select your observations.</p><p class="note">Pilot sessions are temporary and expire after an hour of inactivity. Keep your source files and download your results before closing or refreshing this page.</p><img id="preview" alt="First chronological FITS frame with zero-based axes" hidden></section>
+<section><h2>2. Scientific configuration</h2><p>Supply a published ephemeris and detector calibration for your own target. The transit fit assumes a fixed circular orbit and quadratic limb darkening.</p>
+<form id="config"><div id="fields" class="fields"></div><label for="positions">Star positions (zero-based x, y; target first; at least two comparison stars)</label><textarea id="positions" required rows="4" placeholder="18, 18&#10;57, 18&#10;40, 58"></textarea>
+<p class="note">Use the preview axes, with y increasing upward. Avoid saturated stars, overlapping sky annuli, and image edges.</p>
+<button id="run" disabled>Run full analysis</button></form><progress id="analysis-progress" max="1" value="0"></progress></section>
+<section id="results" hidden><h2>3. Analysis results</h2><div id="metrics" class="metrics"></div><p id="interpretation"></p><img id="curve" alt="Fitted differential light curve and residuals"><p id="limits"></p><button id="download">Download results ZIP</button></section>
+</main><footer>Space 4 All Applied Physics Lab · FORGE Astronomy</footer></body></html>
