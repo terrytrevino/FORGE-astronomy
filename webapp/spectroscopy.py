@@ -187,7 +187,8 @@ def spectrum_figure(wavelength, flux, show_lines=True):
 def _query_apogee_metadata(apogee_id=None, ra_deg=None, dec_deg=None):
     """Query DR17 SkyServer for APOGEE star metadata needed to build apStar URL."""
     if apogee_id:
-        where = f"star.apogee_id = '{str(apogee_id).replace("'", "''")}'"
+        escaped_apogee_id = str(apogee_id).replace("'", "''")
+        where = f"star.apogee_id = '{escaped_apogee_id}'"
     else:
         if ra_deg is None or dec_deg is None:
             return None
