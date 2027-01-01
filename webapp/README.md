@@ -35,3 +35,18 @@ v0.2 can wire in:
 - point-source candidate ranking
 - persistent target library
 - downloadable analysis reports
+
+## Standalone archive explorer
+
+From the repository root, install the standalone dependencies and start the server:
+
+```sh
+python -m pip install -r webapp/requirements-native.txt
+gunicorn --chdir webapp --bind 127.0.0.1:8000 --timeout 120 native_console:app
+```
+
+Open http://127.0.0.1:8000. The explorer supports object-name resolution,
+coordinate searches against MAST, SDSS spectroscopy, IRSA and ALMA, and
+shareable Field Briefs. Existing v0.12 brief tokens can be opened by carrying
+the `?brief=...` query string to the new console. It links to the public
+Streamlit console for workflows still being migrated.

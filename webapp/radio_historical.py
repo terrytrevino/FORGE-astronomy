@@ -13,68 +13,107 @@ DASCH_API = "https://api.starglass.cfa.harvard.edu/public"
 NRAO_TAP = "https://data-query.nrao.edu/tap"
 
 
-def discover_dss(ra_deg, dec_deg, radius_arcmin=6.0):
-    """Check DSS/DSS2 image availability through SkyView."""
-    surveys = ["DSS", "DSS2 Red", "DSS2 Blue", "DSS2 IR"]
-    details = []
-    count = 0
+class HistoricalSkyView(type(SkyView)):
+    """Apply a network timeout to SkyView coverage requests only."""
 
-    for survey in surveys:
-        try:
-            imgs = SkyView.get_images(
-                position=f"{float(ra_deg)} {float(dec_deg)}",
-                survey=[survey],
-                radius=(float(radius_arcmin) / 2.0) * u.arcmin,
-                pixels="256,256",
-            )
-            available = bool(imgs)
-            if available:
-                count += 1
-            details.append({
-                "survey": survey,
-                "available": available,
-            })
-        except Exception as exc:
-            details.append({
-                "survey": survey,
-                "available": False,
-                "error": str(exc),
-            })
+    def _request(self, method, url, **kwargs):
+        kwargs.setdefault("timeout", (3, 10))
+        return super()._request(method, url, **kwargs)
+
+
+def _stsci_dss_red_available(coord, radius_arcmin):
+    ra = coord.ra.to_string(unit=u.hourangle, sep=" ", precision=1, pad=True)
+    dec = coord.dec.to_string(unit=u.deg, sep=" ", precision=0, pad=True, alwayssign=True)
+    size = f"{float(radius_arcmin):g}"
+    params = {"v": "poss2ukstu_red", "r": ra, "d": dec, "e": "J2000",
+              "h": size, "w": size, "f": "fits", "c": "none"}
+    with requests.get("https://archive.stsci.edu/cgi-bin/dss_search",
+                      params=params, timeout=(5, 7), stream=True) as response:
+        response.raise_for_status()
+        return next(response.iter_content(chunk_size=80), b"").startswith(b"SIMPLE  =                    T")
+
+
+def _dss_fallback(result, coord, radius_arcmin):
+    try:
+        available = _stsci_dss_red_available(coord, radius_arcmin)
+    except requests.RequestException:
+        available = False
+    if not available:
+        return result
+    return {
+        **result,
+        "status": "PARTIAL",
+        "count": max(1, result["count"]),
+        "summary": "DSS2 Red verified directly at STScI. Coverage of other layers is unverified.",
+        "details": [{"survey": "DSS2 Red", "available": True, "source": "STScI"}],
+    }
+
+
+def discover_dss(ra_deg, dec_deg, radius_arcmin=6.0):
+    """Look up DSS coverage without downloading FITS data."""
+    surveys = ["DSS", "DSS2 Red", "DSS2 Blue", "DSS2 IR"]
+    result = {"archive": "DSS / photographic plates", "count": 0, "details": []}
+    coord = SkyCoord(ra=float(ra_deg) * u.deg, dec=float(dec_deg) * u.deg)
+    try:
+        urls = HistoricalSkyView().get_image_list(
+            position=coord,
+            survey=surveys,
+            radius=(float(radius_arcmin) / 2) * u.arcmin,
+            pixels="256,256",
+        )
+    except requests.exceptions.Timeout:
+        return _dss_fallback({**result, "status": "TIMEOUT", "summary": "SkyView did not respond in time."}, coord, radius_arcmin)
+    except Exception:
+        return _dss_fallback({**result, "status": "ERROR", "summary": "SkyView coverage lookup failed."}, coord, radius_arcmin)
+
+    count = len(dict.fromkeys(urls))
+    if count != len(surveys):
+        partial_result = {
+            **result,
+            "status": "PARTIAL" if count else "UNVERIFIED",
+            "count": count,
+            "summary": f"SkyView returned {count} FITS links for {len(surveys)} requested surveys. Coverage by layer is unverified.",
+            "details": [{"survey": survey, "available": None} for survey in surveys],
+        }
+
+        return _dss_fallback(partial_result, coord, radius_arcmin) if not count else partial_result
 
     return {
-        "archive": "DSS / photographic plates",
+        **result,
         "status": "OK",
         "count": count,
         "summary": f"{count} DSS survey layer(s) available",
-        "details": details,
+        "details": [{"survey": survey, "available": True} for survey in surveys],
     }
 
 
 def _parse_dasch_lines(payload):
-    """DASCH endpoints return a JSON list of CSV-formatted strings."""
+    """Decode Harvard's exposure CSV without treating malformed data as empty."""
+    if not isinstance(payload, list) or not all(isinstance(line, str) for line in payload):
+        raise ValueError("Expected a JSON list of CSV lines")
     if not payload:
         return pd.DataFrame()
 
-    text = "\n".join(payload)
-    try:
-        return pd.read_csv(io.StringIO(text))
-    except Exception:
-        try:
-            rows = list(csv.reader(io.StringIO(text)))
-            if not rows:
-                return pd.DataFrame()
-            return pd.DataFrame(rows[1:], columns=rows[0])
-        except Exception:
-            return pd.DataFrame()
+    rows = list(csv.reader(io.StringIO("\n".join(payload)), strict=True))
+    if not rows or not {"series", "platenum"}.issubset(rows[0]):
+        raise ValueError("Missing DASCH exposure columns")
+    if any(len(row) != len(rows[0]) for row in rows[1:] if row):
+        raise ValueError("Inconsistent DASCH CSV row width")
+    return pd.read_csv(io.StringIO("\n".join(payload)))
 
 
-def discover_dasch(ra_deg, dec_deg, max_rows=12):
+def discover_dasch(ra_deg, dec_deg, max_rows=12, *, midpoint_min=None, midpoint_max=None):
     """Query Harvard DASCH DR7 exposures intersecting the coordinate."""
     url = f"{DASCH_API}/dasch/dr7/queryexps"
     body = {
         "ra_deg": float(ra_deg) % 360.0,
         "dec_deg": float(dec_deg),
     }
+
+    if midpoint_min:
+        body["midpoint_min"] = midpoint_min
+    if midpoint_max:
+        body["midpoint_max"] = midpoint_max
 
     out = {
         "archive": "Harvard DASCH",
@@ -85,7 +124,7 @@ def discover_dasch(ra_deg, dec_deg, max_rows=12):
     }
 
     try:
-        r = requests.post(url, json=body, timeout=45)
+        r = requests.post(url, json=body, timeout=(3, 24))
         r.raise_for_status()
         payload = r.json()
         df = _parse_dasch_lines(payload)
@@ -116,6 +155,12 @@ def discover_dasch(ra_deg, dec_deg, max_rows=12):
         out["summary"] = f"{len(df)} historical plate exposure(s)"
         return out
 
+    except requests.exceptions.Timeout:
+        out.update(status="TIMEOUT", summary="Harvard DASCH did not respond in time.")
+        return out
+    except (ValueError, csv.Error):
+        out.update(status="ERROR", summary="Harvard DASCH returned an unreadable exposure response.")
+        return out
     except Exception as exc:
         out.update(status="ERROR", summary=str(exc))
         return out
